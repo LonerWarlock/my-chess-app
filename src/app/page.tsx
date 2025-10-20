@@ -1,103 +1,161 @@
-import Image from "next/image";
+'use client';
 
-export default function Home() {
-  return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+import { useState, useMemo, useCallback } from 'react';
+import { Chess, Move, Square } from 'chess.js';
+import { Chessboard } from 'react-chessboard';
+import type { CSSProperties } from 'react';
+import { motion } from 'framer-motion';
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
-        </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
-    </div>
+type CustomStyles = { [square: string]: CSSProperties };
+
+const highlightStyle: CSSProperties = { background: 'rgba(0, 200, 0, 0.2)', borderRadius: '50%' };
+const captureStyle: CSSProperties = { background: 'rgba(255, 0, 0, 0.5)', borderRadius: '50%' };
+const selectedStyle: CSSProperties = { background: 'rgba(255, 255, 0, 0.4)' };
+
+export default function ChessGame() {
+  const game = useMemo(() => new Chess(), []);
+  const [fen, setFen] = useState(game.fen());
+  const [status, setStatus] = useState('White to move');
+  const [selectedSquare, setSelectedSquare] = useState<Square | ''>('');
+  const [optionSquares, setOptionSquares] = useState<CustomStyles>({});
+
+  const clearHighlights = useCallback(() => {
+    setSelectedSquare('');
+    setOptionSquares({});
+  }, []);
+
+  const updateGameStatus = useCallback(() => {
+    if (game.isCheckmate()) {
+      setStatus(`Checkmate! ${game.turn() === 'w' ? 'Black' : 'White'} wins!`);
+    } else if (game.isGameOver()) {
+      setStatus("Game Over. It's a Draw.");
+    } else {
+      const turn = game.turn() === 'w' ? 'White' : 'Black';
+      const checkStatus = game.isCheck() ? ' (in Check!)' : '';
+      setStatus(`${turn} to move${checkStatus}`);
+    }
+  }, [game]);
+
+  const safeGameMutate = useCallback(
+    (modify: (game: Chess) => Move | null): Move | null => {
+      const move = modify(game);
+      setFen(game.fen());
+      updateGameStatus();
+      return move;
+    },
+    [game, updateGameStatus]
   );
+
+  const onSquareClick = (square: Square) => {
+    if (selectedSquare === '') {
+      const piece = game.get(square);
+      if (!piece || piece.color !== game.turn()) {
+        clearHighlights();
+        return;
+      }
+
+      const moves = game.moves({ square, verbose: true });
+      if (moves.length === 0) {
+        clearHighlights();
+        return;
+      }
+
+      const newOptionSquares: CustomStyles = {};
+      moves.forEach((move) => {
+        const targetPiece = game.get(move.to);
+        const isCapture = targetPiece && targetPiece.color !== game.turn();
+        newOptionSquares[move.to] = isCapture ? captureStyle : highlightStyle;
+      });
+      newOptionSquares[square] = selectedStyle;
+
+      setOptionSquares(newOptionSquares);
+      setSelectedSquare(square);
+      return;
+    }
+
+    if (selectedSquare === square) {
+      clearHighlights();
+      return;
+    }
+
+    if (optionSquares[square]) {
+      const moveAttempt = {
+        from: selectedSquare,
+        to: square,
+        promotion:
+          game.get(selectedSquare as Square)?.type === 'p' &&
+          (square.endsWith('8') || square.endsWith('1'))
+            ? 'q'
+            : undefined,
+      };
+
+      safeGameMutate((g) => {
+        try {
+          return g.move(moveAttempt);
+        } catch {
+          return null;
+        }
+      });
+    }
+
+    clearHighlights();
+  };
+
+  const resetGame = () => {
+    safeGameMutate((g) => {
+      g.reset();
+      return null;
+    });
+    clearHighlights();
+  };
+
+  const orientation = game.turn() === 'b' ? 'black' : 'white';
+type BoardOrientation = 'white' | 'black';
+
+return (
+  <div
+    style={{
+      display: 'flex',
+      flexDirection: 'column',
+      alignItems: 'center',
+      padding: '40px',
+      minHeight: '100vh',
+      backgroundColor: '#f0f0f0',
+    }}
+  >
+    <h1 style={{ color: '#333' }}>Basic Next.js Hot-Seat Chess ♟️</h1>
+    <p style={{ color: '#333' }}>
+      Game Status: <strong>{status}</strong>
+    </p>
+
+    {/* 🔥 Smooth board rotation animation */}
+    <motion.div
+      style={{ width: '90vw', maxWidth: '400px', margin: '20px 0' }}
+      animate={{ rotateY: orientation === 'black' ? 180 : 0 }}
+      transition={{ duration: 0.6, ease: 'easeInOut' }}
+    >
+      <Chessboard
+        position={fen}
+        onSquareClick={onSquareClick}
+        customSquareStyles={optionSquares}
+        boardOrientation={orientation as BoardOrientation}
+      />
+    </motion.div>
+
+    <button
+      onClick={resetGame}
+      style={{
+        marginTop: '20px',
+        padding: '10px 20px',
+        cursor: 'pointer',
+        backgroundColor: '#007bff',
+        color: 'white',
+        border: 'none',
+        borderRadius: '5px',
+      }}
+    >
+      Reset Board
+    </button>
+  </div>
+);
 }
